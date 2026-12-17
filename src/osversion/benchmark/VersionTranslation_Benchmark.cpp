@@ -7,21 +7,37 @@
 
 #include "../VersionTranslator.hpp"
 #include "../../model/Model.hpp"
+#include "../../utilities/core/Assert.hpp"
 #include "../../utilities/core/Filesystem.hpp"
 
 #include <resources.hxx>
 
 #include <OpenStudio.hxx>
 
+#include <set>
+#include <string>
+
 using namespace openstudio;
 
 static void BM_VT(benchmark::State& state, const std::string& testCase) {
 
-  path modelPath = resourcesPath() / toPath(testCase);
+  const path modelPath = resourcesPath() / toPath(testCase);
+  OS_ASSERT(openstudio::filesystem::is_regular_file(modelPath));
+
+  // Warm up: the VersionTranslator loads and caches the IDD files of the older versions the first time it needs them, so whichever benchmark ran first
+  // used to pay for that (and with random interleaving, that's a different one every time). Translate each model once, untimed, the first time we see it.
+  static std::set<std::string> warmedUp;
+  if (warmedUp.insert(testCase).second) {
+    osversion::VersionTranslator translator;
+    const model::OptionalModel warmUpResult = translator.loadModel(modelPath);  // Not inside OS_ASSERT: no side effects in asserts
+    OS_ASSERT(warmUpResult);
+  }
 
   for (auto _ : state) {
     osversion::VersionTranslator translator;
     model::OptionalModel result = translator.loadModel(modelPath);
+    OS_ASSERT(result);
+    benchmark::DoNotOptimize(result);
   }
 }
 

@@ -220,13 +220,37 @@ static void BM_WorkspaceGetObjectsByType(benchmark::State& state) {
   state.SetComplexityN(state.range(0));
 }
 
-static void BM_WorkspaceGetObjectByTypeAndName(benchmark::State& state) {
+// getObjectByTypeAndName copies all the objects of that type in a vector, then scans it and returns at the first match. The order of that vector
+// comes from a hash map keyed on the (random) handles, so where a given name sits differs on every run (and between container implementations).
+
+// Look up a name that doesn't exist: always a full scan, independent of the order, so this is the one to compare across builds
+static void BM_WorkspaceGetObjectByTypeAndName_Missing(benchmark::State& state) {
   Workspace w = setUpWorkspaceWithNObjects(state.range(0), false);
-  const std::string name = fmt::format("Space {}", state.range(0) / 2);
+  const std::string name("A Space that does not exist");
   for (auto _ : state) {
     boost::optional<WorkspaceObject> object = w.getObjectByTypeAndName(IddObjectType::OS_Space, name);
-    OS_ASSERT(object);
+    OS_ASSERT(!object);
     benchmark::DoNotOptimize(object);
+  }
+  state.SetComplexityN(state.range(0));
+}
+
+// Look up 16 existing names spread across 1..N (time is for the 16 lookups): averages out the random position of a single name
+static void BM_WorkspaceGetObjectByTypeAndName_Found(benchmark::State& state) {
+  constexpr size_t nLookups = 16;
+  const auto n = static_cast<size_t>(state.range(0));
+  Workspace w = setUpWorkspaceWithNObjects(n, false);
+  std::vector<std::string> names;
+  names.reserve(nLookups);
+  for (size_t i = 0; i < nLookups; ++i) {
+    names.push_back(fmt::format("Space {}", i * n / nLookups + 1));
+  }
+  for (auto _ : state) {
+    for (const auto& name : names) {
+      boost::optional<WorkspaceObject> object = w.getObjectByTypeAndName(IddObjectType::OS_Space, name);
+      OS_ASSERT(object);
+      benchmark::DoNotOptimize(object);
+    }
   }
   state.SetComplexityN(state.range(0));
 }
@@ -267,7 +291,8 @@ BENCHMARK(BM_WorkspaceNumObjects)->RangeMultiplier(4)->Range(64, 16384)->Complex
 BENCHMARK(BM_WorkspaceObjects)->Unit(benchmark::kMicrosecond)->ArgNames({"N", "sorted"})->ArgsProduct({{64, 1024, 16384}, {0, 1}});
 BENCHMARK(BM_WorkspaceHandles)->Unit(benchmark::kMicrosecond)->ArgNames({"N", "sorted"})->ArgsProduct({{64, 1024, 16384}, {0, 1}});
 BENCHMARK(BM_WorkspaceGetObjectsByType)->Unit(benchmark::kMicrosecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
-BENCHMARK(BM_WorkspaceGetObjectByTypeAndName)->Unit(benchmark::kMicrosecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
+BENCHMARK(BM_WorkspaceGetObjectByTypeAndName_Missing)->Unit(benchmark::kMicrosecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
+BENCHMARK(BM_WorkspaceGetObjectByTypeAndName_Found)->Unit(benchmark::kMicrosecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
 BENCHMARK(BM_WorkspaceToIdfFile)->Unit(benchmark::kMillisecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
 BENCHMARK(BM_WorkspaceClone)->Unit(benchmark::kMillisecond)->RangeMultiplier(4)->Range(64, 16384)->Complexity();
 BENCHMARK(BM_WorkspaceConstructEmpty)->Unit(benchmark::kMicrosecond);
