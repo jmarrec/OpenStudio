@@ -517,11 +517,7 @@ endif()
 
 if(BUILD_BENCHMARK)
 
-  set(core_benchmark_src
-    core/benchmark/Zip_Benchmark.cpp
-  )
   set(${target_name}_benchmark_src
-    ${core_benchmark_src}
     ${idf_benchmark_src}
     ${idd_benchmark_src}
   )
