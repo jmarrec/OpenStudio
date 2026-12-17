@@ -18,9 +18,9 @@ Options:
   -l --list     List available benchmark executables
   -q, --quiet   Don't show the plot (which is blocking), just save it
   --stacked     Use a stacked bar chart of cpu_time & real_time
-  --skip-run    Do not rerun, just replot the csv
+  --skip-run    Do not rerun, just replot the json
   --prefix=<PREFIX>
-                Prepend 'prefix_' to the name of the csv/png
+                Prepend 'prefix_' to the name of the json/png
   --relative    Relative
   -p <prod_dir>, --products_dir==<prod_dir>
                 Provide a path to the products directory
@@ -31,6 +31,7 @@ Example:
 """
 
 import glob as gb
+import json
 import re
 import shlex
 import stat
@@ -130,25 +131,46 @@ def format_list_benchmark(benchmark_list: list) -> str:
     return msg
 
 
-def find_skip_rows(results_file: Path) -> int:
+def read_bench_results(results_file: Path) -> pd.DataFrame:
     """
-    Open the result benchmark, and locate the actual start of the timings
+    Read a google benchmark JSON output file
 
     Returns:
     --------
-    skiprows (int): the number of lines to skip when read_csv is called
+    df (pd.DataFrame): one row per benchmark (indexed by name), with real_time
+        and cpu_time in ms. Aggregates (BigO, RMS, mean, median, stddev...) are
+        dropped, and if the benchmarks were run with repetitions, the median
+        of the repetitions is used
     """
-    skiprows = 0
-    search_str = "name,iterations,"
     with open(results_file, "r") as f:
-        content = f.read()
-    if search_str not in content:
-        return None
-    lines = content.splitlines()
-    while search_str not in lines[skiprows]:
-        skiprows += 1
+        data = json.load(f)
 
-    return skiprows
+    df = pd.DataFrame(data["benchmarks"])
+
+    if "error_occurred" in df.columns:
+        failed = df["error_occurred"].eq(True)  # The key is only present for the benchmarks that failed
+        if failed.any():
+            print("Some benchmarks seem to have failed...")
+            print(f"{df.loc[failed, 'name'].values}")
+            print("continuing anyways")
+            df = df.loc[~failed]
+
+    # Skip aggregates (BigO/RMS, and mean/median/stddev/cv when using repetitions)
+    df = df.loc[df["run_type"] == "iteration"]
+
+    # Convert everything in ms
+    to_ms = {"ns": 1e-6, "us": 1e-3, "ms": 1.0, "s": 1e3}
+    unknown_units = set(df["time_unit"].unique()) - set(to_ms)
+    if unknown_units:
+        raise NotImplementedError(f"Unknown time unit(s): {unknown_units}")
+    factors = df["time_unit"].map(to_ms)
+    df = df.assign(real_time=df["real_time"] * factors, cpu_time=df["cpu_time"] * factors)
+
+    # With repetitions, there is one row per repetition: take the median. sort=False to keep the run order
+    df = df.groupby("run_name", sort=False)[["real_time", "cpu_time", "iterations"]].median()
+    df.index.name = "name"
+
+    return df
 
 
 def run_bench(
@@ -170,43 +192,26 @@ def run_bench(
     if prefix:
         bench_name = f"{prefix}_{bench_name}"
 
-    results_file = results_dir / f"{bench_name}.csv"
+    results_file = results_dir / f"{bench_name}.json"
 
     if not skip_run:
-        cmd = shlex.split(f"{bench_exe} --benchmark_out_format=csv" f' --benchmark_out="{results_file}"')
+        cmd = [str(bench_exe), "--benchmark_out_format=json", f"--benchmark_out={results_file}"]
         try:
             subprocess.check_call(cmd)
         except subprocess.CalledProcessError:
             print(f"ERROR RUNNING {bench_exe}")
             return
 
-        # Prepend branch + Sha
+        # Add branch + Sha to the context
         branch, sha = get_branch_and_sha()
-        with open(results_file, "r") as original:
-            data = original.read()
-        with open(results_file, "w") as modified:
-            modified.write(f"Git Branch: {branch}\n")
-            modified.write(f"Git SHA: {sha}\n")
-            modified.write(data)
+        with open(results_file, "r") as f:
+            data = json.load(f)
+        data["context"]["git_branch"] = branch
+        data["context"]["git_sha"] = sha
+        with open(results_file, "w") as f:
+            json.dump(data, f, indent=2)
 
-    df = pd.read_csv(results_file, skiprows=find_skip_rows(results_file), index_col=0)
-
-    if df["error_occurred"].notnull().any():
-        print("Some benchmarks seem to have failed...")
-        print(f"{df.index[df['error_occurred'].notnull()].values}")
-        print("continuining anyways")
-
-    # Skip bigO/RMS if any
-    df = df.loc[df["iterations"].notnull()]
-
-    # Convert everything in ms
-    for col in ["real_time", "cpu_time"]:
-        df[col] = (
-            df[[col, "time_unit"]]
-            .apply(lambda row: pd.to_timedelta(arg=row[0], unit=row[1]), axis=1)
-            .dt.total_seconds()
-            * 1e3
-        )
+    df = read_bench_results(results_file)
 
     if stacked:
         df["real_time"] = df["real_time"] - df["cpu_time"]
@@ -214,15 +219,8 @@ def run_bench(
     fig, ax = plt.subplots(figsize=(16, 9))
 
     df[["cpu_time", "real_time"]].plot(kind="barh", stacked=stacked, ax=ax)
-    time_units = df["time_unit"].unique()
     ax.set_title(f"{bench_name} [ms]")
-    if len(time_units) == 1:
-        ax.set_ylabel(time_units[0])
-    else:
-        raise NotImplementedError(
-            "There seems to be multiple time units, which I haven't "
-            f"encountered before and therefore didn't treat: {time_units}"
-        )
+    ax.set_xlabel("ms")
     fig.tight_layout()
     if not quiet:
         plt.show()
