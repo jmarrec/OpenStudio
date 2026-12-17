@@ -61,11 +61,14 @@ Workspace setUpMinimalWorkspace(size_t n) {
 static void BM_WorkspaceSetNameWithChecks(benchmark::State& state) {
   Workspace w = setUpWorkspaceWithNObjectsOfEveryType(state.range(0));
 
-  bool checkValidity = true;
+  const bool checkValidity = true;
+
+  // Not part of what we want to measure
+  std::vector<WorkspaceObject> spaces = w.getObjectsByType(IddObjectType::OS_Space);
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto& obj : w.getObjectsByType(IddObjectType::OS_Space)) {
+    for (auto& obj : spaces) {
       obj.getImpl<openstudio::detail::WorkspaceObject_Impl>()->setName("my object", checkValidity);
     }
   }
@@ -77,23 +80,20 @@ static void BM_WorkspaceSetNameWithChecks(benchmark::State& state) {
 static void BM_WorkspaceSetNameWithoutAnyChecks(benchmark::State& state) {
   Workspace w = setUpWorkspaceWithNObjectsOfEveryType(state.range(0));
 
-  bool checkValidity = false;
+  const bool checkValidity = false;
+
+  // Not part of what we want to measure
+  std::vector<WorkspaceObject> spaces = w.getObjectsByType(IddObjectType::OS_Space);
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto& obj : w.getObjectsByType(IddObjectType::OS_Space)) {
+    for (auto& obj : spaces) {
       obj.getImpl<openstudio::detail::WorkspaceObject_Impl>()->setName("my object", checkValidity);
     }
   }
 
   state.SetComplexityN(state.range(0));
 }
-
-// Regular run, with n=512
-/*
-BENCHMARK(BM_WorkspaceSetNameWithChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-BENCHMARK(BM_WorkspaceSetNameWithoutAnyChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-*/
 
 // Calculate complexity
 BENCHMARK(BM_WorkspaceSetNameWithChecks)->Unit(benchmark::kMillisecond)->RangeMultiplier(8)->Range(2, 2048)->Complexity();

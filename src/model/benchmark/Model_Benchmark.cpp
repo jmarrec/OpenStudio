@@ -17,55 +17,49 @@
 #include "../ScheduleConstant.hpp"
 #include "../SetpointManagerScheduled.hpp"
 
-#include "../../utilities/idd/IddEnums.hpp"
-#include <utilities/idd/IddEnums.hxx>
-#include <utilities/idd/IddFactory.hxx>
-#include "../../utilities/core/Logger.hpp"
-#include "../../utilities/core/FileLogSink.hpp"
-
-#include <fmt/format.h>
-
-//#include <iostream>
-
 using namespace openstudio;
 using namespace openstudio::model;
 
-// Call exampleModel
-/*
- *static void BM_ExampleModel(benchmark::State& state) {
- *  // Code inside this loop is measured repeatedly
- *  for (auto _ : state) {
- *    openstudio::model::exampleModel();
- *  }
- *
- *  state.SetComplexityN(state.range(0));
- *}
- */
+// Each iteration starts from a fresh, empty Model, so the time measured is the total time to add N objects to an empty model,
+// and the Complexity() fit is meaningful: if adding one object is O(N), the total is O(N^2).
+// The Model is (re)created while timing is paused: Model is a handle (shared_ptr to Model_Impl), so 'm = Model()' also destroys
+// the previous iteration's model while paused
 
 // Make N boilers
-// Note: 4096 takes 8s
 static void BM_AddObjects(benchmark::State& state) {
 
+  const auto n = state.range(0);
   Model m;
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto i = 0; i <= state.range(0); ++i) {
+    state.PauseTiming();
+    m = Model();
+    state.ResumeTiming();
+
+    for (int64_t i = 0; i < n; ++i) {
       BoilerHotWater{m};
     }
   }
 
-  state.SetComplexityN(state.range(0));
+  state.SetComplexityN(n);
 }
 
+// Make N plant loops, each with a pump, a setpoint manager, a boiler and a chiller on the supply side and 5 coils on the demand side
+// (167 objects per loop)
 static void BM_SetUpPlantLoop(benchmark::State& state) {
 
+  const auto n = state.range(0);
   Model m;
-  Schedule alwaysOn = m.alwaysOnDiscreteSchedule();
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto i = 0; i <= state.range(0); ++i) {
+    state.PauseTiming();
+    m = Model();
+    Schedule alwaysOn = m.alwaysOnDiscreteSchedule();
+    state.ResumeTiming();
+
+    for (int64_t i = 0; i < n; ++i) {
       PlantLoop p(m);
 
       PumpVariableSpeed pump(m);
@@ -91,22 +85,11 @@ static void BM_SetUpPlantLoop(benchmark::State& state) {
     }
   }
 
-  // fmt::print("Model has {} objects", m.numObjects()); // 167 objects per loop...
-  state.SetComplexityN(state.range(0));
+  state.SetComplexityN(n);
 }
 
-// Regular run, with n=512
-/*
-BENCHMARK(BM_WorkspaceSetNameWithChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-BENCHMARK(BM_WorkspaceSetNameWithoutAnyChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-*/
-
-// Simple Runs
-//BENCHMARK(BM_ExampleModel);
-
-// With Complexity
 BENCHMARK(BM_AddObjects)->Unit(benchmark::kMillisecond)->RangeMultiplier(2)->Range(8, 4096)->Complexity();
 
-// 128 takes 14secs,  512 takes about 300 seconds, 1024 takes 20 minutes. By interpolation, 4096 would take 636 minutes, 8192 = 2567 minutes = 42 h
+// Old measurements (2022): 128 took 14 s, 512 about 300 s, 1024 20 min
 // 'y[ms] = 1.156580334046908*x**2 + -72.31709114930806*x + 1397.3555792110117'
 BENCHMARK(BM_SetUpPlantLoop)->Unit(benchmark::kMillisecond)->RangeMultiplier(2)->Range(1, 128)->Complexity();

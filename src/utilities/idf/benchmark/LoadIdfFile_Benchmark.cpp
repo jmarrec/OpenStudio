@@ -17,10 +17,13 @@ using namespace openstudio;
 
 static void BM_LoadIdfFile(benchmark::State& state, const std::string& testCase) {
 
-  path idfPath = resourcesPath() / toPath(testCase);
+  const path idfPath = resourcesPath() / toPath(testCase);
+  OS_ASSERT(openstudio::filesystem::is_regular_file(idfPath));
 
   for (auto _ : state) {
     OptionalIdfFile oIdfFile = IdfFile::load(idfPath);
+    OS_ASSERT(oIdfFile);
+    benchmark::DoNotOptimize(oIdfFile);
   }
 }
 
@@ -33,4 +36,6 @@ BENCHMARK_CAPTURE(BM_LoadIdfFile, RefBldgLargeOffice, std::string("energyplus/Re
   ->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_LoadIdfFile, HospitalBaseline, std::string("energyplus/HospitalBaseline/in.idf"))->Unit(benchmark::kMillisecond);
 
-BENCHMARK_CAPTURE(BM_LoadIdfFile, exampleModel_osm, std::string("model/exampleModel.osm"))->Unit(benchmark::kMillisecond);
+// OSM files: use files that are checked in (model/exampleModel.osm is only written to the build dir by some tests)
+BENCHMARK_CAPTURE(BM_LoadIdfFile, floorplan_school_osm, std::string("model/floorplan_school.osm"))->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_LoadIdfFile, Windows_Complete_osm, std::string("model/7-7_Windows_Complete.osm"))->Unit(benchmark::kMillisecond);

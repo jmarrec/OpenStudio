@@ -518,7 +518,6 @@ endif()
 if(BUILD_BENCHMARK)
 
   set(core_benchmark_src
-    core/benchmark/Checksum_Benchmark.cpp
     core/benchmark/Zip_Benchmark.cpp
   )
   set(${target_name}_benchmark_src
@@ -531,21 +530,12 @@ if(BUILD_BENCHMARK)
     get_filename_component(bench_name ${bench_file} NAME_WE)
     message("bench_name=${bench_name}")
     add_executable( ${bench_name} ${bench_file} )
-    if (${bench_name} STREQUAL Checksum_Benchmark)
-      target_link_libraries(${bench_name}
-        PUBLIC
-          benchmark::benchmark_main
-          fmt::fmt
-          boost::boost
-      )
-    else()
-      target_link_libraries(${bench_name}
-        PUBLIC
-          benchmark::benchmark_main
-          openstudiolib
-          ${${target_name}_depends}
-      )
-    endif()
+    target_link_libraries(${bench_name}
+      PUBLIC
+        benchmark::benchmark_main
+        openstudiolib
+        ${${target_name}_depends}
+    )
     set_target_properties(${bench_name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/benchmark")
     add_dependencies(run_benchmarks ${bench_name})
   endforeach()

@@ -17,6 +17,8 @@ using namespace openstudio;
 using namespace openstudio::model;
 using namespace openstudio::energyplus;
 
+// Translate the exampleModel once per iteration, reusing the same ForwardTranslator
+// Arg: 0 = translate Spaces, 1 = setExcludeSpaceTranslation(true)
 static void BM_FT_ExampleModel_sameFT(benchmark::State& state) {
 
   FileLogSink logFile(toPath("./ForwardTranslator_Benchmark.log"));
@@ -26,18 +28,17 @@ static void BM_FT_ExampleModel_sameFT(benchmark::State& state) {
   Model model = exampleModel();
 
   ForwardTranslator forwardTranslator;
-  forwardTranslator.setExcludeSpaceTranslation(state.range(1) == 0 ? false : true);
+  forwardTranslator.setExcludeSpaceTranslation(state.range(0) != 0);
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto i = 0; i <= state.range(0); ++i) {
-      Workspace workspace = forwardTranslator.translateModel(model);
-    }
+    Workspace workspace = forwardTranslator.translateModel(model);
+    benchmark::DoNotOptimize(workspace);
   }
-
-  state.SetComplexityN(state.range(0));
 }
 
+// Translate the exampleModel once per iteration, with a new ForwardTranslator each time
+// Arg: 0 = translate Spaces, 1 = setExcludeSpaceTranslation(true)
 static void BM_FT_ExampleModel_newFT(benchmark::State& state) {
 
   FileLogSink logFile(toPath("./ForwardTranslator_Benchmark.log"));
@@ -48,26 +49,13 @@ static void BM_FT_ExampleModel_newFT(benchmark::State& state) {
 
   // Code inside this loop is measured repeatedly
   for (auto _ : state) {
-    for (auto i = 0; i <= state.range(0); ++i) {
-      ForwardTranslator forwardTranslator;
-      forwardTranslator.setExcludeSpaceTranslation(state.range(1) == 0 ? false : true);
-      Workspace workspace = forwardTranslator.translateModel(model);
-    }
+    ForwardTranslator forwardTranslator;
+    forwardTranslator.setExcludeSpaceTranslation(state.range(0) != 0);
+    Workspace workspace = forwardTranslator.translateModel(model);
+    benchmark::DoNotOptimize(workspace);
   }
-
-  state.SetComplexityN(state.range(0));
 }
 
-// Regular run, with n=512
-/*
-BENCHMARK(BM_WorkspaceSetNameWithChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-BENCHMARK(BM_WorkspaceSetNameWithoutAnyChecks)->Unit(benchmark::kMillisecond)->Arg(512);
-*/
+BENCHMARK(BM_FT_ExampleModel_newFT)->Unit(benchmark::kMillisecond)->ArgName("excludeSpaceTranslation")->Arg(0)->Arg(1);
 
-// Simple Runs
-//BENCHMARK(BM_ExampleModel);
-
-// With Complexity
-BENCHMARK(BM_FT_ExampleModel_newFT)->Unit(benchmark::kMillisecond)->Ranges({{1, 256}, {0, 1}})->Complexity();
-
-BENCHMARK(BM_FT_ExampleModel_sameFT)->Unit(benchmark::kMillisecond)->Ranges({{1, 256}, {0, 1}})->Complexity();
+BENCHMARK(BM_FT_ExampleModel_sameFT)->Unit(benchmark::kMillisecond)->ArgName("excludeSpaceTranslation")->Arg(0)->Arg(1);
